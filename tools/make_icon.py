@@ -163,6 +163,34 @@ def ico_bytes(images: List[Tuple[int, bytes]], sizes: List[int]) -> bytes:
     return header + entries + data
 
 
+def resize(buf: bytearray, size: int) -> bytes:
+    """Усреднение по блокам мастер-изображения в произвольный размер (для PWA)."""
+    out = bytearray(size * size * 4)
+    for y in range(size):
+        y0 = y * MASTER // size
+        y1 = max(y0 + 1, (y + 1) * MASTER // size)
+        for x in range(size):
+            x0 = x * MASTER // size
+            x1 = max(x0 + 1, (x + 1) * MASTER // size)
+            r = g = b = a = 0
+            count = 0
+            for sy in range(y0, y1):
+                base = sy * MASTER
+                for sx in range(x0, x1):
+                    i = (base + sx) * 4
+                    r += buf[i]
+                    g += buf[i + 1]
+                    b += buf[i + 2]
+                    a += buf[i + 3]
+                    count += 1
+            o = (y * size + x) * 4
+            out[o] = r // count
+            out[o + 1] = g // count
+            out[o + 2] = b // count
+            out[o + 3] = a // count
+    return bytes(out)
+
+
 def main() -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
     master = render_master()
@@ -181,7 +209,13 @@ def main() -> None:
         fh.write(ico)
     with open(png_path, "wb") as fh:
         fh.write(png256 or b"")
-    print(f"готово: {ico_path} ({len(ico)} байт), {png_path}")
+
+    for pwa_size in (192, 512):
+        path = os.path.join(OUT_DIR, f"icon-{pwa_size}.png")
+        with open(path, "wb") as fh:
+            fh.write(png_bytes(resize(master, pwa_size), pwa_size))
+
+    print(f"готово: {ico_path} ({len(ico)} байт), {png_path}, icon-192.png, icon-512.png")
 
 
 if __name__ == "__main__":

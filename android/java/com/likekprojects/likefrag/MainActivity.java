@@ -2,27 +2,32 @@ package com.likekprojects.likefrag;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -41,6 +46,7 @@ public class MainActivity extends Activity {
 
     private static final String PREFS = "likefrag";
     private static final String KEY_URL = "pc_url";
+    private static final String CRASH_FILE = "last-crash.txt";
 
     private final PhoneStats phone = new PhoneStats();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -52,6 +58,15 @@ public class MainActivity extends Activity {
     private TextView batteryValue;
     private TextView diskValue;
     private TextView uptimeValue;
+
+    private LinearLayout permissionCard;
+    private TextView discordStatus;
+    private TextView discordUsage;
+    private TextView discordLast;
+    private TextView discordWifi;
+    private TextView discordMobile;
+    private TextView discordNote;
+
     private TextView pcStatus;
     private TextView pcSummary;
     private TextView pcProcs;
@@ -59,11 +74,16 @@ public class MainActivity extends Activity {
 
     private String pcUrl;
     private long lastFetchOk;
+    private long lastDiscordTs;
 
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
             updatePhone();
+            if (System.currentTimeMillis() - lastDiscordTs > 10000) {
+                lastDiscordTs = System.currentTimeMillis();
+                updateDiscord();
+            }
             requestPc();
             handler.postDelayed(this, 2000);
         }
@@ -100,11 +120,8 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    // ---------------- UI ----------------
+    // ---------------- ошибки ----------------
 
-    private static final String CRASH_FILE = "last-crash.txt";
-
-    /** Пишет стек в файл, чтобы после падения можно было увидеть причину. */
     private void installCrashHandler() {
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
@@ -143,6 +160,8 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    // ---------------- вёрстка ----------------
+
     private ScrollView buildUi() {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(BG);
@@ -154,19 +173,94 @@ public class MainActivity extends Activity {
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        TextView title = text("LikeFrag", 27, ACCENT, true);
-        root.addView(title);
-        TextView sub = text("Телефон и Discord на компьютере", 12, DIM, false);
-        root.addView(sub);
+        root.addView(text("LikeFrag", 27, ACCENT, true));
+        root.addView(text("телефон, Discord и компьютер", 12, DIM, false));
 
-        LinearLayout phoneCard = card(root, "ТЕЛЕФОН");
-        cpuValue = statRow(phoneCard, "CPU");
-        memValue = statRow(phoneCard, "Память");
-        batteryValue = statRow(phoneCard, "Батарея");
-        diskValue = statRow(phoneCard, "Диск");
-        uptimeValue = statRow(phoneCard, "Аптайм");
+        // доступ к статистике использования
+        permissionCard = card(root, "ДОСТУП К СТАТИСТИКЕ");
+        TextView permissionText = text(
+                "Чтобы видеть, сколько времени Discord был в фокусе и сколько трафика он съел, "
+                        + "Android требует разрешение «Доступ к использованию». Это системный экран, "
+                        + "приложение ничего не читает втихую.",
+                12, TEXT, false);
+        permissionText.setLineSpacing(dp(2), 1f);
+        permissionCard.addView(permissionText);
+        Button grant = button("Разрешить доступ");
+        LinearLayout.LayoutParams grantParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        grantParams.topMargin = dp(10);
+        permissionCard.addView(grant, grantParams);
+        grant.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+            } catch (Throwable t) {
+                toast("Не удалось открыть настройки: " + t.getClass().getSimpleName());
+            }
+        });
 
-        LinearLayout pcCard = card(root, "DISCORD НА ПК");
+        // телефон
+        LinearLayout device = card(root, "ТЕЛЕФОН");
+        cpuValue = statRow(device, "CPU");
+        memValue = statRow(device, "Память");
+        batteryValue = statRow(device, "Батарея");
+        diskValue = statRow(device, "Диск");
+        uptimeValue = statRow(device, "Аптайм");
+
+        // discord
+        LinearLayout discord = card(root, "DISCORD НА ТЕЛЕФОНЕ");
+        discordStatus = statRow(discord, "Статус");
+        discordUsage = statRow(discord, "В фокусе сегодня");
+        discordLast = statRow(discord, "Последний запуск");
+        discordWifi = statRow(discord, "Трафик Wi-Fi");
+        discordMobile = statRow(discord, "Мобильный трафик");
+        discordNote = text("", 11, DIM, false);
+        discordNote.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams noteParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        noteParams.topMargin = dp(8);
+        discord.addView(discordNote, noteParams);
+
+        LinearLayout discordButtons = new LinearLayout(this);
+        discordButtons.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.topMargin = dp(10);
+        discord.addView(discordButtons, rowParams);
+
+        Button openDiscord = button("Открыть Discord");
+        Button discordSettings = button("Кэш и настройки");
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        LinearLayout.LayoutParams halfRight = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        halfRight.leftMargin = dp(8);
+        discordButtons.addView(openDiscord, half);
+        discordButtons.addView(discordSettings, halfRight);
+
+        openDiscord.setOnClickListener(v -> {
+            try {
+                Intent launch = getPackageManager().getLaunchIntentForPackage(DiscordStats.PKG);
+                if (launch == null) {
+                    toast("Discord не установлен");
+                } else {
+                    startActivity(launch);
+                }
+            } catch (Throwable t) {
+                toast("Не удалось открыть Discord");
+            }
+        });
+        discordSettings.setOnClickListener(v -> {
+            try {
+                Intent info = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + DiscordStats.PKG));
+                info.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(info);
+                toast("Кнопка «Очистить кэш» — на этой странице");
+            } catch (Throwable t) {
+                toast("Не удалось открыть настройки Discord");
+            }
+        });
+
+        // компьютер
+        LinearLayout pcCard = card(root, "DISCORD НА КОМПЬЮТЕРЕ");
         urlInput = new EditText(this);
         urlInput.setHint("192.168.0.5:8765");
         urlInput.setHintTextColor(DIM);
@@ -181,12 +275,7 @@ public class MainActivity extends Activity {
         inputParams.topMargin = dp(10);
         pcCard.addView(urlInput, inputParams);
 
-        Button connect = new Button(this);
-        connect.setText("Подключить");
-        connect.setTextColor(Color.parseColor("#0B1020"));
-        connect.setTextSize(14);
-        connect.setTypeface(Typeface.DEFAULT_BOLD);
-        connect.setBackground(rounded(ACCENT, dp(10)));
+        Button connect = button("Подключить");
         LinearLayout.LayoutParams btnParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
         btnParams.topMargin = dp(10);
@@ -210,18 +299,7 @@ public class MainActivity extends Activity {
         procsParams.topMargin = dp(6);
         pcCard.addView(pcProcs, procsParams);
 
-        LinearLayout helpCard = card(root, "КАК ВКЛЮЧИТЬ");
-        TextView help = text(
-                "На компьютере откройте LikeFrag и нажмите «Панель на телефон» — "
-                        + "программа покажет адрес вида http://192.168.0.5:8765/ и скопирует его. "
-                        + "Введите этот адрес здесь и нажмите «Подключить». "
-                        + "Телефон и компьютер должны быть в одной Wi-Fi сети.\n\n"
-                        + "Панель только читает данные: с телефона нельзя управлять процессами.",
-                12, TEXT, false);
-        help.setLineSpacing(dp(2), 1f);
-        helpCard.addView(help);
-
-        TextView footer = text("LikeFrag Mobile 1.1.0 · без рекламы и сбора данных", 11, DIM, false);
+        TextView footer = text("LikeFrag Mobile 1.2.0 · без рекламы и сбора данных", 11, DIM, false);
         footer.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -251,11 +329,9 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, dp(9), 0, 0);
-        TextView name = text(label, 13, DIM, false);
-        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        row.addView(name, nameParams);
-        TextView value = text("—", 15, TEXT, true);
+        row.addView(text(label, 13, DIM, false),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView value = text("—", 14, TEXT, true);
         value.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         value.setGravity(Gravity.END);
         row.addView(value);
@@ -263,14 +339,22 @@ public class MainActivity extends Activity {
         return value;
     }
 
+    private Button button(String label) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextColor(Color.parseColor("#0B1020"));
+        b.setTextSize(13);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setBackground(rounded(ACCENT, dp(10)));
+        return b;
+    }
+
     private TextView text(String value, int sizeSp, int color, boolean bold) {
         TextView tv = new TextView(this);
         tv.setText(value);
         tv.setTextSize(sizeSp);
         tv.setTextColor(color);
-        if (bold) {
-            tv.setTypeface(Typeface.DEFAULT_BOLD);
-        }
+        if (bold) tv.setTypeface(Typeface.DEFAULT_BOLD);
         return tv;
     }
 
@@ -283,6 +367,10 @@ public class MainActivity extends Activity {
 
     private int dp(int value) {
         return Math.round(getResources().getDisplayMetrics().density * value);
+    }
+
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
     // ---------------- данные ----------------
@@ -320,6 +408,55 @@ public class MainActivity extends Activity {
         } catch (Throwable t) {
             return "н/д";
         }
+    }
+
+    private void updateDiscord() {
+        DiscordStats.Info info;
+        try {
+            info = DiscordStats.read(this);
+        } catch (Throwable t) {
+            return;
+        }
+
+        permissionCard.setVisibility(info.usageAllowed ? View.GONE : View.VISIBLE);
+
+        if (!info.installed) {
+            discordStatus.setText("не установлен");
+            discordStatus.setTextColor(DIM);
+            discordUsage.setText("—");
+            discordLast.setText("—");
+            discordWifi.setText("—");
+            discordMobile.setText("—");
+            discordNote.setText("Приложение Discord на этом телефоне не найдено.");
+            return;
+        }
+
+        discordStatus.setText(info.usageAllowed ? "установлен" : "установлен · нет доступа к статистике");
+        discordStatus.setTextColor(info.usageAllowed ? ACCENT : WARN);
+
+        if (!info.usageAllowed) {
+            discordUsage.setText("нет доступа");
+            discordLast.setText("нет доступа");
+            discordWifi.setText("нет доступа");
+            discordMobile.setText("нет доступа");
+            discordNote.setText("Разреши «Доступ к использованию» в карточке сверху — и здесь появятся "
+                    + "время в фокусе и трафик. Без root Android не даёт менять приоритеты Discord и "
+                    + "чистить его кэш из другого приложения: кэш — через кнопку «Кэш и настройки».");
+            return;
+        }
+
+        discordUsage.setText(DiscordStats.humanDuration(info.foregroundMs));
+        if (info.lastUsed > 0) {
+            SimpleDateFormat fmt = new SimpleDateFormat("HH:mm", Locale.getDefault());
+            discordLast.setText(fmt.format(new Date(info.lastUsed)));
+        } else {
+            discordLast.setText("—");
+        }
+        discordWifi.setText(DiscordStats.humanBytes(info.wifiBytes));
+        discordMobile.setText(DiscordStats.humanBytes(info.mobileBytes));
+        discordNote.setText(info.trafficNote.isEmpty()
+                ? "Трафик — за сегодня. Кэш чистится в системной карточке Discord: кнопка ниже."
+                : info.trafficNote + ". Кэш — в системной карточке Discord.");
     }
 
     private void connectToPc() {

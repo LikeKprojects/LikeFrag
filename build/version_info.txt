@@ -1,7 +1,7 @@
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 1, 2, 0),
-    prodvers=(1, 1, 2, 0),
+    filevers=(1, 2, 0, 0),
+    prodvers=(1, 2, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -14,16 +14,17 @@ VSVersionInfo(
       StringTable(
         '041904b0',
         [StringStruct('CompanyName', 'LikeKprojects'),
-         StringStruct('FileDescription', 'LikeFrag - Р СР С•Р Р…Р С‘РЎвЂљР С•РЎР‚Р С‘Р Р…Р С– Р С‘ Р С•Р С—РЎвЂљР С‘Р СР С‘Р В·Р В°РЎвЂ Р С‘РЎРЏ Р Р…Р В°Р С–РЎР‚РЎС“Р В·Р С”Р С‘ Discord'),
-         StringStruct('FileVersion', '1.1.2.0'),
+         StringStruct('FileDescription', 'LikeFrag - Р В РЎВР В РЎвЂўР В Р вЂ¦Р В РЎвЂР РЋРІР‚С™Р В РЎвЂўР РЋР вЂљР В РЎвЂР В Р вЂ¦Р В РЎвЂ“ Р В РЎвЂ Р В РЎвЂўР В РЎвЂ”Р РЋРІР‚С™Р В РЎвЂР В РЎВР В РЎвЂР В Р’В·Р В Р’В°Р РЋРІР‚В Р В РЎвЂР РЋР РЏ Р В Р вЂ¦Р В Р’В°Р В РЎвЂ“Р РЋР вЂљР РЋРЎвЂњР В Р’В·Р В РЎвЂќР В РЎвЂ Discord'),
+         StringStruct('FileVersion', '1.2.0.0'),
          StringStruct('InternalName', 'LikeFrag'),
          StringStruct('LegalCopyright', 'MIT License'),
          StringStruct('OriginalFilename', 'LikeFrag.exe'),
          StringStruct('ProductName', 'LikeFrag'),
-         StringStruct('ProductVersion', '1.1.2.0')])
+         StringStruct('ProductVersion', '1.2.0.0')])
     ]),
     VarFileInfo([VarStruct('Translation', [1049, 1200])])
   ]
 )
+
 
 

@@ -4,7 +4,26 @@ import json
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Callable, Optional
+
+ASSETS = Path(__file__).resolve().parent / "assets"
+
+MANIFEST = {
+    "name": "LikeFrag",
+    "short_name": "LikeFrag",
+    "description": "Мониторинг нагрузки Discord",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "orientation": "portrait",
+    "background_color": "#0b1020",
+    "theme_color": "#0b1020",
+    "icons": [
+        {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+        {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    ],
+}
 
 PAGE = """<!doctype html>
 <html lang="ru">
@@ -13,12 +32,18 @@ PAGE = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0b1020">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="LikeFrag">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="icon" href="/icon-192.png">
 <title>LikeFrag — панель</title>
 <style>
 :root{--bg:#0b1020;--card:#151b2e;--line:#232c45;--text:#e8ecf8;--dim:#8b96b5;--accent:#8ef17a;--warn:#ffb84d;--bad:#ff6b6b}
 *{box-sizing:border-box}
 body{margin:0;background:linear-gradient(180deg,#0b1020,#0e1428 60%,#0b1020);color:var(--text);
-font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;padding:16px 14px 40px;min-height:100vh}
+font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+padding:calc(16px + env(safe-area-inset-top)) 14px calc(40px + env(safe-area-inset-bottom));min-height:100vh}
 h1{font-size:19px;margin:0 0 2px;letter-spacing:.2px}
 .sub{color:var(--dim);font-size:12px;margin-bottom:16px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -63,7 +88,8 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
     <table><thead><tr><th>Процесс</th><th class="n">CPU</th><th class="n">МБ</th></tr></thead>
     <tbody id="top"></tbody></table></div>
 </div>
-<div class="foot">LikeFrag · обновление каждые 2 с · только чтение</div>
+<div class="foot">LikeFrag · обновление каждые 2 с · только чтение<br>
+iPhone: «Поделиться» → «На экран „Домой“» — будет как приложение</div>
 <script>
 const $=id=>document.getElementById(id);
 let hist=[];
@@ -127,6 +153,16 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(200, payload, "application/json; charset=utf-8")
         elif path == "/health":
             self._send(200, b"ok", "text/plain")
+        elif path == "/manifest.webmanifest":
+            body = json.dumps(MANIFEST, ensure_ascii=False).encode("utf-8")
+            self._send(200, body, "application/manifest+json; charset=utf-8")
+        elif path in ("/icon-192.png", "/icon-512.png", "/favicon.ico"):
+            file = ASSETS / path.lstrip("/")
+            try:
+                ctype = "image/x-icon" if path.endswith(".ico") else "image/png"
+                self._send(200, file.read_bytes(), ctype)
+            except OSError:
+                self._send(404, b"not found", "text/plain")
         else:
             self._send(404, b"not found", "text/plain")
 

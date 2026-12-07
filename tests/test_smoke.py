@@ -99,6 +99,16 @@ class WebTest(unittest.TestCase):
                 data = json.loads(resp.read().decode("utf-8"))
             self.assertEqual(data["load_score"], 42)
             self.assertEqual(len(data["procs"]), 1)
+
+            with urllib.request.urlopen("http://127.0.0.1:8791/manifest.webmanifest", timeout=5) as resp:
+                manifest = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(manifest["name"], "LikeFrag")
+            self.assertEqual(manifest["display"], "standalone")
+            self.assertEqual(len(manifest["icons"]), 2)
+
+            with urllib.request.urlopen("http://127.0.0.1:8791/icon-192.png", timeout=5) as resp:
+                png = resp.read()
+            self.assertTrue(png.startswith(b"\x89PNG"))
         finally:
             dash.stop()
 
