@@ -72,7 +72,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        installCrashHandler();
         setContentView(buildUi());
+        showLastCrashIfAny();
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         pcUrl = prefs.getString(KEY_URL, null);
         if (pcUrl != null) {
@@ -100,7 +102,48 @@ public class MainActivity extends Activity {
 
     // ---------------- UI ----------------
 
-    private LinearLayout buildUi() {
+    private static final String CRASH_FILE = "last-crash.txt";
+
+    /** Пишет стек в файл, чтобы после падения можно было увидеть причину. */
+    private void installCrashHandler() {
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            try {
+                java.io.StringWriter sw = new java.io.StringWriter();
+                e.printStackTrace(new java.io.PrintWriter(sw));
+                java.io.FileOutputStream out = openFileOutput(CRASH_FILE, MODE_PRIVATE);
+                out.write(sw.toString().getBytes("UTF-8"));
+                out.close();
+            } catch (Throwable ignored) {
+            }
+            if (prev != null) prev.uncaughtException(t, e);
+        });
+    }
+
+    private void showLastCrashIfAny() {
+        java.io.File file = new java.io.File(getFilesDir(), CRASH_FILE);
+        if (!file.exists()) return;
+        String text = "";
+        try {
+            long len = file.length();
+            byte[] buf = new byte[(int) Math.min(len, 20000)];
+            java.io.FileInputStream in = new java.io.FileInputStream(file);
+            int read = in.read(buf);
+            in.close();
+            if (read > 0) text = new String(buf, 0, read, "UTF-8");
+        } catch (Throwable ignored) {
+        }
+        file.delete();
+        if (text.isEmpty()) return;
+        if (text.length() > 1400) text = text.substring(0, 1400) + "\n…";
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Прошлый запуск завершился ошибкой")
+                .setMessage(text)
+                .setPositiveButton("Ок", null)
+                .show();
+    }
+
+    private ScrollView buildUi() {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(BG);
         scroll.setFillViewport(true);
@@ -185,7 +228,7 @@ public class MainActivity extends Activity {
         footerParams.topMargin = dp(14);
         root.addView(footer, footerParams);
 
-        return root;
+        return scroll;
     }
 
     private LinearLayout card(LinearLayout parent, String title) {
@@ -245,7 +288,12 @@ public class MainActivity extends Activity {
     // ---------------- данные ----------------
 
     private void updatePhone() {
-        PhoneStats.Snapshot s = phone.read();
+        PhoneStats.Snapshot s;
+        try {
+            s = phone.read();
+        } catch (Throwable t) {
+            return;
+        }
         cpuValue.setText(s.cpuPercent >= 0 ? s.cpuPercent + " %" : "н/д");
         cpuValue.setTextColor(s.cpuPercent >= 75 ? BAD : (s.cpuPercent >= 45 ? WARN : TEXT));
 
@@ -261,16 +309,17 @@ public class MainActivity extends Activity {
     }
 
     private String batteryText() {
-        Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        if (battery == null) return "н/д";
-        int level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-        int scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
-        int status = battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
-        boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING
-                || status == BatteryManager.BATTERY_STATUS_FULL;
-        if (level < 0 || scale <= 0) return "н/д";
-        int percent = Math.round(100f * level / scale);
-        return percent + " %" + (charging ? " · зарядка" : "");
+        try {
+            BatteryManager bm = (BatteryManager) getSystemService(BATTERY_SERVICE);
+            if (bm == null) return "н/д";
+            int percent = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+            boolean charging = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M
+                    && bm.isCharging();
+            if (percent < 0) return "н/д";
+            return percent + " %" + (charging ? " · зарядка" : "");
+        } catch (Throwable t) {
+            return "н/д";
+        }
     }
 
     private void connectToPc() {
