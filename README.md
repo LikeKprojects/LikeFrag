@@ -19,7 +19,7 @@
 
 ## Скачать APK (Android)
 
-**[LikeFrag-mobile.apk](https://github.com/LikeKprojects/LikeFrag/releases/latest/download/LikeFrag-mobile.apk)** — 24 КБ, Android 7.0+, без Google Play, без рекламы и аналитики.
+**[LikeFrag-mobile.apk](https://github.com/LikeKprojects/LikeFrag/releases/latest/download/LikeFrag-mobile.apk)** — 24 КБ, Android 5.0+, без Google Play, без рекламы и аналитики.
 
 1. Скачайте APK на телефон (или перекиньте файл).
 2. Откройте его и разрешите установку из этого источника, если система спросит.
@@ -133,3 +133,4 @@ tools/         генератор иконки
 ## Лицензия
 
 MIT — см. [LICENSE](LICENSE).
+

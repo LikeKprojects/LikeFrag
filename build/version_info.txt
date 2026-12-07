@@ -1,7 +1,7 @@
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 1, 0, 0),
-    prodvers=(1, 1, 0, 0),
+    filevers=(1, 1, 1, 0),
+    prodvers=(1, 1, 1, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -14,14 +14,15 @@ VSVersionInfo(
       StringTable(
         '041904b0',
         [StringStruct('CompanyName', 'LikeKprojects'),
-         StringStruct('FileDescription', 'LikeFrag - мониторинг и оптимизация нагрузки Discord'),
-         StringStruct('FileVersion', '1.1.0.0'),
+         StringStruct('FileDescription', 'LikeFrag - РјРѕРЅРёС‚РѕСЂРёРЅРі Рё РѕРїС‚РёРјРёР·Р°С†РёСЏ РЅР°РіСЂСѓР·РєРё Discord'),
+         StringStruct('FileVersion', '1.1.1.0'),
          StringStruct('InternalName', 'LikeFrag'),
          StringStruct('LegalCopyright', 'MIT License'),
          StringStruct('OriginalFilename', 'LikeFrag.exe'),
          StringStruct('ProductName', 'LikeFrag'),
-         StringStruct('ProductVersion', '1.1.0.0')])
+         StringStruct('ProductVersion', '1.1.1.0')])
     ]),
     VarFileInfo([VarStruct('Translation', [1049, 1200])])
   ]
 )
+

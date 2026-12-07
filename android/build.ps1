@@ -67,7 +67,7 @@ if ($LASTEXITCODE -ne 0) { throw "javac failed" }
 
 Write-Host "[4/6] d8" -ForegroundColor Cyan
 $classes = @(Get-ChildItem (Join-Path $out "classes") -Recurse -Filter *.class | ForEach-Object { $_.FullName })
-& (Join-Path $bt "d8.bat") --lib $androidJar --min-api 24 --output (Join-Path $out "dex") $classes
+& (Join-Path $bt "d8.bat") --lib $androidJar --min-api 21 --output (Join-Path $out "dex") $classes
 if ($LASTEXITCODE -ne 0) { throw "d8 failed" }
 
 Write-Host "[5/6] package + align" -ForegroundColor Cyan
@@ -94,6 +94,7 @@ if (Test-Path $ksRepo) {
 }
 $apkWork = Join-Path $work "LikeFrag-mobile.apk"
 & (Join-Path $bt "apksigner.bat") sign --ks $ks --ks-pass pass:likefrag --key-pass pass:likefrag `
+    --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true `
     --out $apkWork (Join-Path $out "aligned.apk")
 if ($LASTEXITCODE -ne 0) { throw "apksigner failed" }
 
