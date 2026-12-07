@@ -2,7 +2,8 @@
 
 Мониторинг и оптимизация нагрузки Discord на Windows. Показывает, что именно ест CPU, память и сокеты, и умеет реально снижать нагрузку: приоритеты процессов, эко-режим Windows (EcoQoS), чистка кэша. Написано на Python, собирается в один `LikeFrag.exe`.
 
-[![Скачать](https://img.shields.io/badge/скачать-LikeFrag.exe-8ef17a?style=for-the-badge)](https://github.com/LikeKprojects/LikeFrag/releases/latest/download/LikeFrag.exe)
+[![Скачать exe](https://img.shields.io/badge/скачать-LikeFrag.exe-8ef17a?style=for-the-badge)](https://github.com/LikeKprojects/LikeFrag/releases/latest/download/LikeFrag.exe)
+[![Скачать APK](https://img.shields.io/badge/скачать-APK%20для%20Android-3ddc84?style=for-the-badge)](https://github.com/LikeKprojects/LikeFrag/releases/latest/download/LikeFrag-mobile.apk)
 [![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078d4?style=for-the-badge)](#)
 [![Лицензия](https://img.shields.io/badge/лицензия-MIT-brightgreen?style=for-the-badge)](LICENSE)
 
@@ -15,6 +16,23 @@
 3. Discord может быть уже запущен — LikeFrag подхватит его процессы сам.
 
 Последний релиз и история версий: **[Releases](https://github.com/LikeKprojects/LikeFrag/releases)**.
+
+## Скачать APK (Android)
+
+**[LikeFrag-mobile.apk](https://github.com/LikeKprojects/LikeFrag/releases/latest/download/LikeFrag-mobile.apk)** — 24 КБ, Android 7.0+, без Google Play, без рекламы и аналитики.
+
+1. Скачайте APK на телефон (или перекиньте файл).
+2. Откройте его и разрешите установку из этого источника, если система спросит.
+3. Файл подписан самодельным ключом, поэтому Play Protect может показать предупреждение — это нормально для приложений вне магазина.
+
+Что показывает приложение:
+
+- **Телефон**: загрузка CPU, память, батарея и зарядка, свободное место, аптайм — читается напрямую из `/proc`, разрешений не требует.
+- **Discord на компьютере**: введите адрес панели (`192.168.0.5:8765`), и телефон будет тянуть те же данные, что видит LikeFrag на ПК: индекс нагрузки, CPU, память, процессы. Только чтение.
+- Запросы идут по локальной сети, наружу ничего не уходит. Адрес запоминается.
+
+Приложение собрано и подписано, но в этой сессии не запускалось на живом устройстве (эмулятора под рукой не было) — проверены сборка, манифест, наличие классов в dex и подпись v2.
+
 
 ## Что он делает
 
@@ -40,9 +58,9 @@
 - Один раз Windows может спросить разрешение брандмауэра.
 - В мобильном браузере можно «Добавить на главный экран» — будет запускаться как приложение.
 
-## Почему EXE есть, а APK нет
+## Почему APK — не копия exe
 
-LikeFrag — про нагрузку **Discord на компьютере**: приоритеты процессов и EcoQoS — это Win32 API, на Android их нет. Поэтому телефоно-ориентированный APK показывал бы нагрузку самого телефона, а не Discord, то есть был бы другим продуктом с тем же названием. Вместо него сделана мобильная панель: она открывается по ссылке с телефона и показывает мониторинг компьютера в реальном времени.
+Оптимизация Discord (приоритеты процессов, EcoQoS, чистка кэша) — это Win32 API, на Android их нет. Поэтому APK сделан как вторая половина LikeFrag: он показывает нагрузку самого телефона и подключается к панели на компьютере, чтобы видеть Discord с телефона. Управлять процессами с телефона нельзя — только смотреть.
 
 ## Сборка из исходников
 
@@ -56,6 +74,19 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1   # dist\LikeFrag.exe
 ```
 
 `build.ps1` сам прогоняет тесты, пересобирает иконку и упаковывает один exe через PyInstaller.
+
+### Сборка APK
+
+Нужны Android SDK (platform 34, build-tools 34.0.0) и JDK 17 — на JDK 21+ сборщик R8 из build-tools 34 падает.
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-17.0.11.9-hotspot"
+$env:ANDROID_SDK_ROOT = "C:\Android\sdk"
+powershell -ExecutionPolicy Bypass -File .\android\build.ps1
+```
+
+Скрипт делает всё вручную: `aapt2 compile/link` → `javac` → `d8` → упаковка dex → `zipalign` → `apksigner`. Gradle не нужен. Ключ подписи создаётся при первой сборке в `android/likefrag-release.jks` — храните его, иначе обновления не встанут поверх установленной версии.
+
 
 Проверка без интерфейса:
 
@@ -90,6 +121,11 @@ likefrag/
   web.py       мобильная панель
   ui.py        интерфейс на tkinter
   assets/      иконка
+android/
+  AndroidManifest.xml   манифест, minSdk 24, target 34
+  java/...              MainActivity, PhoneStats, PcClient
+  res/drawable/         иконка приложения
+  build.ps1             сборка APK без Gradle
 tests/         смоук-тесты без GUI
 tools/         генератор иконки
 ```

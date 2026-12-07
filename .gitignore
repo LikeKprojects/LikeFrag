@@ -9,3 +9,6 @@ venv/
 .env
 ui-check.png
 *.log
+android/out/
+android/likefrag-release.jks
+android/*.apk
