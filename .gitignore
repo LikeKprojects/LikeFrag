@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+build/*
+!build/version_info.txt
+dist/
+*.spec
+.venv/
+venv/
+.env
+ui-check.png
+*.log
