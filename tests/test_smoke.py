@@ -85,6 +85,30 @@ class TunerTest(unittest.TestCase):
         self.assertIn(result, (True, False, None))
 
 
+class TaskManagerTest(unittest.TestCase):
+    def test_poll_and_journal(self):
+        from likefrag.taskmgr import TaskManager
+
+        tm = TaskManager()
+        rows = tm.poll()
+        self.assertGreater(len(rows), 0)
+        self.assertTrue(any(r.pid == os.getpid() for r in rows))
+
+        # имитируем закрытие процесса — он должен попасть в журнал
+        tm._last_names[999999] = "ghost.exe"
+        alive = {r.pid: r.name for r in rows}
+        tm._update_journal(alive)
+        names = [c["name"] for c in tm.closed_list()]
+        self.assertIn("ghost.exe", names)
+        self.assertTrue(any(c["pid"] == 999999 for c in tm.closed_list()))
+
+    def test_action_missing_process(self):
+        from likefrag.taskmgr import TaskManager
+
+        tm = TaskManager()
+        self.assertIsInstance(tm.kill(999999), str)
+
+
 class WebTest(unittest.TestCase):
     def test_dashboard(self):
         dash = web.Dashboard(_fake_provider, port=8791)

@@ -299,7 +299,7 @@ public class MainActivity extends Activity {
         procsParams.topMargin = dp(6);
         pcCard.addView(pcProcs, procsParams);
 
-        TextView footer = text("LikeFrag Mobile 1.2.0 · без рекламы и сбора данных", 11, DIM, false);
+        TextView footer = text("LikeFrag Mobile 1.3.0 · без рекламы и сбора данных", 11, DIM, false);
         footer.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

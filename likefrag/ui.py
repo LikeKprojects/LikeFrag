@@ -8,8 +8,9 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Dict, List, Optional
 
-from . import cache, report, tuner, web
+from . import cache, report, taskmgr, tuner, web
 from .core import Monitor, KIND_LABELS, priority_label
+from .taskmgr import TaskManager
 from .version import APP_NAME, APP_TAGLINE, __version__
 
 BG = "#0b1020"
@@ -45,7 +46,9 @@ class App:
         self._load_settings()
 
         self.mon = Monitor(interval=self.interval)
+        self.taskmgr = TaskManager(self.mon.ncpu)
         self.snap = None
+        self._tasks_ts = 0.0
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self.web = web.Dashboard(self._api_provider, port=8765)
@@ -102,8 +105,10 @@ class App:
         while not self._stop.is_set():
             try:
                 snap = self.mon.sample()
+                rows = self.taskmgr.poll()
                 with self._lock:
                     self.snap = snap
+                    self._tasks_rows = rows
                 if snap.running:
                     history.write(snap)
                 self._maybe_delta(snap)
@@ -125,10 +130,17 @@ class App:
 
     def _api_provider(self) -> dict:
         snap = self.get_snap()
+        closed = self.taskmgr.closed_list()[:20]
         if snap is None:
-            return {"running": False, "history": [], "procs": [], "top": [], "targets": [], "load_score": 0}
+            return {"running": False, "history": [], "procs": [], "top": [], "targets": [], "load_score": 0,
+                    "tasks": [], "closed": closed}
         d = snap.to_dict()
         d["history"] = list(self.mon.history)
+        with self._lock:
+            rows = list(self._tasks_rows)
+        d["tasks"] = [{"name": r.name, "pid": r.pid, "cpu": round(r.cpu, 1), "mem_mb": round(r.mem_mb, 1),
+                       "threads": r.threads} for r in rows[:15]]
+        d["closed"] = closed
         return d
 
     # ---------------- ui build ----------------
@@ -199,11 +211,13 @@ class App:
         self._nb = nb
         nb.pack(side="left", fill="both", expand=True, padx=(14, 0))
         self.tab_procs = self._build_procs(nb)
+        self.tab_tasks = self._build_tasks(nb)
         self.tab_cache = self._build_cache(nb)
         self.tab_sys = self._build_sys(nb)
         self.tab_log = self._build_log(nb)
         self.tab_help = self._build_help(nb)
         nb.add(self.tab_procs[1], text="  Процессы  ")
+        nb.add(self.tab_tasks[1], text="  Диспетчер  ")
         nb.add(self.tab_cache[1], text="  Кэш  ")
         nb.add(self.tab_sys[1], text="  Система  ")
         nb.add(self.tab_log[1], text="  Журнал  ")
@@ -260,6 +274,60 @@ class App:
         vs.pack(side="right", fill="y")
         tree.bind("<Double-1>", self._proc_refresh)
         self._selected = set()
+        return tree, frame
+
+    def _build_tasks(self, nb):
+        frame = ttk.Frame(nb)
+        bar = tk.Frame(frame, bg=BG)
+        bar.pack(fill="x", padx=6, pady=(6, 2))
+        tk.Label(bar, text="Поиск:", bg=BG, fg=DIM, font=("Segoe UI", 9)).pack(side="left")
+        self.tasks_filter = tk.StringVar(value="")
+        entry = tk.Entry(bar, textvariable=self.tasks_filter, bg=CARD, fg=TEXT, insertbackground=TEXT,
+                         relief="flat", font=("Segoe UI", 9), width=22)
+        entry.pack(side="left", padx=(6, 10))
+        self.tasks_filter.trace_add("write", lambda *_: self._update_tasks())
+        for text, cmd in (("Пауза", lambda: self._tasks_action("pause")),
+                          ("Продолжить", lambda: self._tasks_action("resume")),
+                          ("Завершить", lambda: self._tasks_action("kill"))):
+            ttk.Button(bar, text=text, command=cmd, style="TButton").pack(side="left", padx=2)
+        tk.Label(bar, text="выберите процесс в списке", bg=BG, fg=DIM,
+                 font=("Segoe UI", 8)).pack(side="right", padx=6)
+
+        pane = ttk.Panedwindow(frame, orient="vertical")
+        pane.pack(fill="both", expand=True, padx=6, pady=(0, 6))
+
+        top = ttk.Frame(pane)
+        cols = ("pid", "name", "cpu", "ram", "threads", "status", "prio")
+        tree = ttk.Treeview(top, columns=cols, show="headings", selectmode="extended")
+        heads = [("pid", "PID", 60), ("name", "Процесс", 200), ("cpu", "CPU %", 64),
+                 ("ram", "Память, МБ", 86), ("threads", "Потоки", 56),
+                 ("status", "Статус", 80), ("prio", "Приоритет", 96)]
+        for col, title, width in heads:
+            tree.heading(col, text=title)
+            tree.column(col, width=width, anchor="e" if col in ("cpu", "ram", "threads", "pid") else "w",
+                        stretch=col in ("name",))
+        vs = ttk.Scrollbar(top, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=vs.set)
+        tree.pack(side="left", fill="both", expand=True)
+        vs.pack(side="right", fill="y")
+        pane.add(top, weight=3)
+
+        bottom = ttk.Frame(pane)
+        tk.Label(bottom, text="Журнал закрытых процессов", bg=BG, fg=DIM,
+                 font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=6, pady=(6, 2))
+        jtext = tk.Text(bottom, bg=CARD, fg=TEXT, height=7, wrap="none", font=("Consolas", 9),
+                        borderwidth=0, padx=10, pady=6)
+        jvs = ttk.Scrollbar(bottom, orient="vertical", command=jtext.yview)
+        jtext.configure(yscrollcommand=jvs.set)
+        jtext.pack(side="left", fill="both", expand=True)
+        jvs.pack(side="right", fill="y")
+        jtext.config(state="disabled")
+        pane.add(bottom, weight=1)
+
+        self._tasks_tree = tree
+        self._tasks_journal = jtext
+        self._tasks_rows: List[taskmgr.ProcRow] = []
+        self._journal_lines: List[str] = []
         return tree, frame
 
     def _build_cache(self, nb):
@@ -323,6 +391,11 @@ class App:
             ("", "«Оптимизировать» ставит приоритет Below normal и включает эко-режим Windows (EcoQoS) для GPU, рендера и служебных процессов. Основной процесс и голос не трогаются, чтобы не ломать интерфейс и связь."),
             ("", "«Сбросить» возвращает приоритет Normal и выключает эко-режим."),
             ("", "«Замер до/после»: 8 секунд базового замера, затем оптимизация и 12 секунд замера. Разница показывается в окне и сохраняется в reports\\last-delta.json."),
+            ("h", "Диспетчер процессов"),
+            ("", "Вкладка «Диспетчер» показывает все процессы системы: PID, имя, CPU, память, потоки, статус и приоритет. Поиск фильтрует список по имени или PID."),
+            ("", "Выберите процессы в таблице и нажмите «Пауза» (приостановить), «Продолжить» (возобновить) или «Завершить» (закрыть). Завершение спрашивает подтверждение. LikeFrag не завершает сам себя."),
+            ("", "Журнал закрытых процессов внизу вкладки показывает, какие процессы исчезли и во сколько это произошло. Он ведётся с момента запуска LikeFrag."),
+            ("", "Если процесс нельзя остановить или завершить, чаще всего он запущен от другого пользователя или от администратора — запустите LikeFrag тоже от администратора."),
             ("h", "Кэш"),
             ("", "Сканирует Cache, Code Cache, GPUCache, ShaderCache, DawnCache и логи. Удаляется только содержимое этих папок, сами папки остаются. Занятые файлы пропускаются."),
             ("h", "Панель на телефон"),
@@ -346,12 +419,13 @@ class App:
         if snap is not None:
             self._update_cards(snap)
             self._update_procs(snap)
+            self._update_tasks()
             self._draw_spark()
             if time.time() - self._cache_ts > 20:
                 self._cache_ts = time.time()
                 self._cache_refresh()
             try:
-                if self._nb.index(self._nb.select()) == 2:
+                if self._nb.index(self._nb.select()) == 3:
                     self._sys_thread_refresh()
             except tk.TclError:
                 pass
@@ -416,6 +490,110 @@ class App:
         flat = [c for pt in pts for c in pt]
         canvas.create_polygon(*flat, w, h, 0, h, fill="#16281b", outline="")
         canvas.create_line(*flat, fill=ACCENT, width=2)
+
+    def _update_tasks(self) -> None:
+        tree = getattr(self, "_tasks_tree", None)
+        if tree is None:
+            return
+        needle = (self.tasks_filter.get() or "").strip().lower()
+        with self._lock:
+            rows = list(self._tasks_rows)
+        if needle:
+            rows = [r for r in rows if needle in r.name.lower() or needle in str(r.pid)]
+        rows = rows[:120]
+        wanted = [str(r.pid) for r in rows]
+        try:
+            selected = set(tree.selection())
+        except tk.TclError:
+            selected = set()
+        existing = list(tree.get_children())
+        if existing != wanted:
+            tree.delete(*existing)
+            for r in rows:
+                tree.insert("", "end", iid=str(r.pid), values=(
+                    r.pid, r.name, f"{r.cpu:.1f}", f"{r.mem_mb:,.0f}",
+                    r.threads, r.status, r.priority))
+            keep = [i for i in selected if tree.exists(i)]
+            if keep:
+                try:
+                    tree.selection_set(keep)
+                except tk.TclError:
+                    pass
+        else:
+            for r in rows:
+                try:
+                    tree.item(str(r.pid), values=(
+                        r.pid, r.name, f"{r.cpu:.1f}", f"{r.mem_mb:,.0f}",
+                        r.threads, r.status, r.priority))
+                except tk.TclError:
+                    pass
+        try:
+            j = self._tasks_journal
+            lines = [f"[{ev['time']}] {ev['name']}  (PID {ev['pid']})" for ev in self.taskmgr.closed_list()[:40]]
+            text = "\n".join(lines) if lines else "пока никто не закрывался"
+            if getattr(self, "_journal_text", None) != text:
+                self._journal_text = text
+                j.config(state="normal")
+                j.delete("1.0", "end")
+                j.insert("1.0", text)
+                j.config(state="disabled")
+                j.see("1.0")
+        except tk.TclError:
+            pass
+
+    def _tasks_selected(self) -> List[int]:
+        tree = getattr(self, "_tasks_tree", None)
+        if tree is None:
+            return []
+        pids: List[int] = []
+        for item in tree.selection():
+            try:
+                pid = int(item)
+            except ValueError:
+                continue
+            if pid > 0:
+                pids.append(pid)
+        return pids
+
+    def _tasks_action(self, mode: str) -> None:
+        pids = self._tasks_selected()
+        if not pids:
+            self.log("диспетчер: выберите процесс в таблице")
+            return
+        if mode == "kill":
+            names: List[str] = []
+            for pid in pids[:10]:
+                try:
+                    vals = self._tasks_tree.item(str(pid), "values")
+                    names.append(f"{vals[1]} (PID {pid})")
+                except tk.TclError:
+                    names.append(str(pid))
+            text = "Завершить выбранные процессы?\n\n" + "\n".join(names) + "\n\nЭто касается только выбранных процессов."
+            if messagebox.askyesno("Завершение процессов", text) is not True:
+                self.log("диспетчер: завершение отменено")
+                return
+            protected = {os.getpid()}
+            pids = [p for p in pids if p not in protected]
+            if not pids:
+                self.log("диспетчер: LikeFrag себя не завершает")
+                return
+        fn = {"pause": self.taskmgr.pause, "resume": self.taskmgr.resume, "kill": self.taskmgr.kill}.get(mode)
+        if fn is None:
+            return
+
+        def run():
+            results: List[str] = []
+            for pid in pids[:30]:
+                try:
+                    results.append(fn(pid))
+                except Exception as exc:  # noqa: BLE001
+                    results.append(f"PID {pid}: {exc}")
+            self._thread_log("диспетчер: " + "; ".join(results))
+            try:
+                self.root.after(0, self._update_tasks)
+            except Exception:
+                pass
+        threading.Thread(target=run, daemon=True).start()
 
     def _cache_refresh(self) -> None:
         def work():

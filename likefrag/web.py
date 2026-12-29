@@ -87,6 +87,12 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
   <div class="card wide"><div class="k">Топ по системе</div>
     <table><thead><tr><th>Процесс</th><th class="n">CPU</th><th class="n">МБ</th></tr></thead>
     <tbody id="top"></tbody></table></div>
+  <div class="card wide"><div class="k">Все процессы (топ)</div>
+    <table><thead><tr><th>Процесс</th><th class="n">CPU</th><th class="n">МБ</th><th class="n">Потоков</th></tr></thead>
+    <tbody id="tasks"></tbody></table></div>
+  <div class="card wide"><div class="k">Журнал закрытых процессов</div>
+    <table><thead><tr><th class="n">Время</th><th>Процесс</th><th class="n">PID</th></tr></thead>
+    <tbody id="closed"></tbody></table></div>
 </div>
 <div class="foot">LikeFrag · обновление каждые 2 с · только чтение<br>
 iPhone: «Поделиться» → «На экран „Домой“» — будет как приложение</div>
@@ -101,6 +107,13 @@ function rows(host,items){$(host).innerHTML=items.map(p=>{const nm=p.name.length
   return `<tr><td class="name" title="${p.name}">${nm}</td>
   <td class="n">${fmt(p.cpu,1)}%</td><td class="n">${fmt(p.mem_mb)}</td>${sockets}</tr>`}).join('')
   || `<tr><td colspan="4" style="color:#8b96b5">нет данных</td></tr>`}
+function taskRows(items){$('tasks').innerHTML=(items||[]).map(p=>{const nm=p.name.length>22?p.name.slice(0,21)+'…':p.name;
+  return `<tr><td class="name" title="${p.name}">${nm}</td>
+  <td class="n">${fmt(p.cpu,1)}%</td><td class="n">${fmt(p.mem_mb)}</td><td class="n">${p.threads}</td></tr>`}).join('')
+  || `<tr><td colspan="4" style="color:#8b96b5">нет данных</td></tr>`}
+function closedRows(items){$('closed').innerHTML=(items||[]).map(c=>{const nm=c.name.length>22?c.name.slice(0,21)+'…':c.name;
+  return `<tr><td class="n">${c.time}</td><td class="name" title="${c.name}">${nm}</td><td class="n">${c.pid}</td></tr>`}).join('')
+  || `<tr><td colspan="3" style="color:#8b96b5">пока никто не закрывался</td></tr>`}
 function spark(){const s=$('spark');if(hist.length<2){s.innerHTML='';return}
   const w=300,h=54,step=w/(hist.length-1),maxv=Math.max(...hist,20);
   const pts=hist.map((v,i)=>[i*step,h-3-(v/maxv)*(h-8)]);
@@ -118,6 +131,7 @@ async function tick(){
     $('sys').textContent=fmt(d.system_cpu,0);setBar('sysbar',d.system_cpu,100);
     hist=(d.history||[]).slice(-60);spark();
     rows('procs',d.procs);rows('top',d.top);
+    taskRows(d.tasks);closedRows(d.closed);
   }catch(e){$('status').textContent='нет связи с LikeFrag на компьютере';}
 }
 tick();setInterval(tick,2000);
